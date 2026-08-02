@@ -71,7 +71,10 @@ class TMDBProvider:
                 return None, False
 
     @staticmethod
-    def _proxy_img(path: Optional[str]) -> Optional[str]:
+    def _proxy_img(path: Optional[str], size: str = "w500") -> Optional[str]:
+        """
+        将 TMDB 图片路径转换为本地代理路径，并指定尺寸
+        """
         if not path: return None
         # 如果已经是代理路径，或者已经是完整 URL，保持原样
         if "/api/system/" in path or path.startswith("http"): return path
@@ -180,11 +183,11 @@ class TMDBProvider:
         return resp_data
 
     async def get_details(self, tmdb_id: str, media_type: str, logs: Any = None) -> Optional[Dict]:
-        cache_key = f"detail:v3:{media_type}:{tmdb_id}"
+        cache_key = f"detail:v6:{media_type}:{tmdb_id}"
         cached = storage.get_metadata(cache_key, "tmdb_detail")
         if cached: return cached
 
-        data, _ = await self._fetch(f"/{media_type}/{tmdb_id}", {"append_to_response": "credits"}, logs=logs)
+        data, _ = await self._fetch(f"/{media_type}/{tmdb_id}", {"append_to_response": "credits,external_ids,images", "include_image_language": "en,null"}, logs=logs)
         if not data: return None
         
         cast_list = []
@@ -192,15 +195,33 @@ class TMDBProvider:
             cast_list.append({
                 "character": c.get("character"),
                 "actor": c.get("name"),
-                "image": self._proxy_img(c.get("profile_path"))
+                "image": self._proxy_img(c.get("profile_path"), "w185")
+            })
+        
+        external_ids = data.get("external_ids", {})
+        imdb_id = external_ids.get("imdb_id") or data.get("imdb_id")
+        
+        # 处理剧照/海报图片列表，代理路径
+        backdrops = []
+        for bd in (data.get("images") or {}).get("backdrops", [])[:20]:
+            backdrops.append({
+                "file_path": self._proxy_img(bd.get("file_path"), "w1280"),
+                "width": bd.get("width"),
+                "height": bd.get("height"),
+                "vote_average": bd.get("vote_average"),
+                "vote_count": bd.get("vote_count"),
+                "iso_639_1": bd.get("iso_639_1"),
             })
         
         norm = TMDBMatcher.normalize(data, media_type_hint=media_type)
-        norm["poster_path"] = self._proxy_img(norm["poster_path"])
-        norm["backdrop_path"] = self._proxy_img(norm["backdrop_path"])
+        norm["poster_path"] = self._proxy_img(norm["poster_path"], "w780")
+        norm["backdrop_path"] = self._proxy_img(norm["backdrop_path"], "w1280")
         norm["genres"] = [g.get("name") for g in data.get("genres", [])]
         norm["tagline"] = data.get("tagline")
         norm["cast"] = cast_list
+        norm["backdrops"] = backdrops
+        if imdb_id:
+            norm["imdb_id"] = imdb_id
         
         storage.set_metadata(cache_key, "tmdb_detail", norm)
         return norm

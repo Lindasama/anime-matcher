@@ -27,6 +27,8 @@ class RecognitionContext:
     # === 输入 ===
     filename: str = ""
     original_filename: str = ""
+    # [NEW] 保留原始输入路径，供日志展示完整路径（parser 会改写 self.filename）
+    original_input: str = ""
 
     # L1 预处理规则 (主项目字段名: all_noise / all_groups)
     all_noise: List[str] = field(default_factory=list)
@@ -127,6 +129,7 @@ class RecognitionContext:
         ctx = cls(
             filename=req.filename,
             original_filename=req.filename,
+            original_input=req.filename,
             all_noise=req.custom_words,
             all_groups=req.custom_groups,
             all_render=req.custom_render,
